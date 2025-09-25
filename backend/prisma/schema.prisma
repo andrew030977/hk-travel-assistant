@@ -1,0 +1,200 @@
+// Hong Kong Travel Assistant Database Schema
+// This defines all the tables and relationships for storing travel data
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// User Sessions - tracks conversation sessions
+model Session {
+  id        String   @id @default(cuid())
+  sessionId String   @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  // Relationships
+  messages    Message[]
+  itineraries Itinerary[]
+  feedbacks   Feedback[]
+  
+  @@map("sessions")
+}
+
+// Chat Messages - stores conversation history
+model Message {
+  id        String   @id @default(cuid())
+  sessionId String
+  role      String   // 'user' or 'assistant'
+  content   String   @db.Text
+  timestamp DateTime @default(now())
+  
+  // Optional metadata
+  intent       String?
+  entities     String[] // Array of extracted entities
+  confidence   Float?
+  tokensUsed   Int?
+  processingTime Int?   // in milliseconds
+  
+  // Relationships
+  session Session @relation(fields: [sessionId], references: [sessionId], onDelete: Cascade)
+  
+  @@map("messages")
+}
+
+// Locations - reusable location data
+model Location {
+  id          String  @id @default(cuid())
+  name        String
+  coordinates Json    // {lat: number, lng: number}
+  type        String  // 'attraction', 'restaurant', etc.
+  description String?
+  address     String?
+  mtrStation  String?
+  
+  // Relationships
+  activities Activity[]
+  
+  @@map("locations")
+}
+
+// Activities - things to do in Hong Kong
+model Activity {
+  id           String   @id @default(cuid())
+  name         String
+  description  String   @db.Text
+  locationId   String
+  duration     Int      // in minutes
+  estimatedCost Float
+  category     String
+  tags         String[]
+  
+  // MTR Access Info
+  mtrStation    String?
+  mtrLine       String?
+  mtrExit       String?
+  walkingTime   Int?     // in minutes
+  
+  // Opening Hours
+  openTime      String?  // "09:00"
+  closeTime     String?  // "18:00"
+  
+  // Optional fields
+  userRating      Float?
+  difficulty      String? // 'easy', 'moderate', 'challenging'
+  bestTimeToVisit String?
+  tips            String[]
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  // Relationships
+  location     Location       @relation(fields: [locationId], references: [id])
+  dayActivities DayActivity[]
+  feedbacks    Feedback[]
+  
+  @@map("activities")
+}
+
+// Itineraries - complete travel plans
+model Itinerary {
+  id                 String   @id @default(cuid())
+  sessionId          String
+  title              String
+  duration           Int      // number of days
+  purpose            String   // travel purpose
+  totalEstimatedCost Float
+  summary            String?  @db.Text
+  tips               String[]
+  
+  createdAt    DateTime @default(now())
+  lastModified DateTime @updatedAt
+  
+  // Relationships
+  session Session   @relation(fields: [sessionId], references: [sessionId], onDelete: Cascade)
+  days    DayPlan[]
+  routes  TransportRoute[]
+  
+  @@map("itineraries")
+}
+
+// Day Plans - daily breakdown of itinerary
+model DayPlan {
+  id               String @id @default(cuid())
+  itineraryId      String
+  day              Int
+  date             String? // YYYY-MM-DD format
+  estimatedCost    Float
+  totalTravelTime  Int     // in minutes
+  theme            String?
+  notes            String? @db.Text
+  
+  // Relationships
+  itinerary  Itinerary     @relation(fields: [itineraryId], references: [id], onDelete: Cascade)
+  activities DayActivity[]
+  
+  @@unique([itineraryId, day])
+  @@map("day_plans")
+}
+
+// Junction table for activities in day plans
+model DayActivity {
+  id         String @id @default(cuid())
+  dayPlanId  String
+  activityId String
+  order      Int    // order within the day
+  startTime  String? // "09:00"
+  notes      String?
+  
+  // Relationships
+  dayPlan  DayPlan  @relation(fields: [dayPlanId], references: [id], onDelete: Cascade)
+  activity Activity @relation(fields: [activityId], references: [id])
+  
+  @@unique([dayPlanId, activityId])
+  @@map("day_activities")
+}
+
+// Transport Routes - how to get between locations
+model TransportRoute {
+  id           String @id @default(cuid())
+  itineraryId  String
+  fromLocation String
+  toLocation   String
+  method       String // 'mtr', 'bus', 'taxi', 'walking'
+  duration     Int    // in minutes
+  cost         Float
+  instructions String[] // step-by-step directions
+  
+  // MTR specific details
+  fromStation String?
+  toStation   String?
+  mtrLine     String?
+  transfers   String[] // transfer stations
+  
+  // Relationships
+  itinerary Itinerary @relation(fields: [itineraryId], references: [id], onDelete: Cascade)
+  
+  @@map("transport_routes")
+}
+
+// Feedback - user ratings and comments
+model Feedback {
+  id         String   @id @default(cuid())
+  sessionId  String
+  activityId String?  // optional - can be general feedback
+  rating     Int      // 1-5 stars
+  comment    String?  @db.Text
+  category   String?  // 'activity', 'itinerary', 'general'
+  
+  createdAt DateTime @default(now())
+  
+  // Relationships
+  session  Session   @relation(fields: [sessionId], references: [sessionId], onDelete: Cascade)
+  activity Activity? @relation(fields: [activityId], references: [id])
+  
+  @@map("feedbacks")
+}
